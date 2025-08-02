@@ -65,22 +65,64 @@ def lax_wendroff(u, dt, dx, a):
     unew[N] = unew[1]
     return unew
 
-# TVD-Lax-Wendroff 格式（使用 MinMod 通量限制器）
+# 错误的TVD-Lax-Wendroff 格式（使用 MinMod 通量限制器）
+# def tvd_lax_wendroff(u, dt, dx, a):
+#     unew = u.copy()
+#     for i in range(1, N):
+#         if i > 0 and i < N:
+#             dplus = (u[i+1] - u[i]) / dx if i < N-1 else (u[i] - u[i-1]) / dx
+#             dminus = (u[i] - u[i-1]) / dx if i > 0 else (u[i+1] - u[i]) / dx
+#             phi = minmod(dplus, dminus)
+#         else:
+#             phi = 0
+#         unew[i] = u[i] - 0.5 * a * dt / dx * (u[i+1] - u[i-1]) \
+#                   + 0.5 * (a * dt / dx)**2 * (u[i+1] - 2 * u[i] + u[i-1]) \
+#                   - 0.5 * a * dt * phi
+#     # 边界条件
+#     unew[0] = unew[N-1]
+#     unew[N] = unew[1]
+#     return unew
+
+# 正确的TVD-Lax-Wendroff格式
 def tvd_lax_wendroff(u, dt, dx, a):
     unew = u.copy()
+    sigma = a * dt / dx  # CFL数
+    
+    # 计算sigma1, sigma2, sigma3
+    sigma1 = (sigma + abs(sigma)) / 2.0
+    sigma2 = (sigma - abs(sigma)) / 2.0
+    sigma3 = 0.5 * abs(sigma) * (1.0 - abs(sigma))
+    
+    # 避免除以零的小量
+    SMALL = 1e-10
+    
     for i in range(1, N):
-        if i > 0 and i < N:
-            dplus = (u[i+1] - u[i]) / dx if i < N-1 else (u[i] - u[i-1]) / dx
-            dminus = (u[i] - u[i-1]) / dx if i > 0 else (u[i+1] - u[i]) / dx
-            phi = minmod(dplus, dminus)
-        else:
-            phi = 0
-        unew[i] = u[i] - 0.5 * a * dt / dx * (u[i+1] - u[i-1]) \
-                  + 0.5 * (a * dt / dx)**2 * (u[i+1] - 2 * u[i] + u[i-1]) \
-                  - 0.5 * a * dt * phi
-    # 边界条件
+        # 计算差分
+        dum1 = u[i] - u[i-1] + SMALL
+        # 处理边界情况
+        dum2 = u[i-1] - u[i-2] + SMALL if i >= 2 else dum1
+        dup1 = u[i+1] - u[i] + SMALL
+        dup2 = u[i+2] - u[i+1] + SMALL if i < N-1 else dup1
+        
+        # 计算梯度比
+        if a > 0:  # 波向右传播
+            ita_p1 = dum1 / dup1
+            ita_m1 = dum2 / dum1 if i >= 2 else ita_p1
+        else:  # 波向左传播
+            ita_p1 = dup2 / dup1 if i < N-1 else 1.0
+            ita_m1 = dup1 / dum1
+        
+        # 应用MinMod限制器
+        fai_p1 = minmod(ita_p1, 1.0)
+        fai_m1 = minmod(ita_m1, 1.0)
+        
+        # 时间推进公式
+        unew[i] = u[i] - sigma1 * dum1 - sigma2 * dup1 - sigma3 * (fai_p1 * dup1 - fai_m1 * dum1)
+    
+    # 处理边界条件（周期性）
     unew[0] = unew[N-1]
     unew[N] = unew[1]
+    
     return unew
 
 def minmod(a, b):
